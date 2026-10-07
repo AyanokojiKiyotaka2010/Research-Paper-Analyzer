@@ -1,0 +1,126 @@
+"""
+arXiv API client (Stage 2.1). Free, no API key required.
+Docs: https://info.arxiv.org/help/api/user-manual.html
+"""
+import re
+from dataclasses import dataclass
+
+import feedparser
+import httpx
+
+from app.core.config import get_settings
+
+settings = get_settings()
+
+_ARXIV_ID_RE = re.compile(r"(\d{4}\.\d{4,5}(v\d+)?)")
+
+
+@dataclass
+class ArxivMetadata:
+    arxiv_id: str
+    title: str
+    authors: list[str]
+    abstract: str
+    published_year: int | None
+    primary_category: str | None
+    pdf_url: str
+
+
+def extract_arxiv_id(raw: str) -> str:
+    """
+    Accepts a bare id ('2401.12345'), a versioned id ('2401.12345v2'),
+    or a full arxiv.org URL, and returns the bare/versioned id.
+    """
+    match = _ARXIV_ID_RE.search(raw)
+    if not match:
+        raise ValueError(f"Could not extract an arXiv ID from: {raw!r}")
+    return match.group(1)
+
+
+async def fetch_arxiv_metadata(arxiv_id: str) -> ArxivMetadata:
+    """
+    Queries the arXiv API for a single paper's metadata. Raises
+    ValueError if no matching paper is found.
+    """
+    clean_id = extract_arxiv_id(arxiv_id)
+    params = {"id_list": clean_id}
+
+    async with httpx.AsyncClient(timeout=30) as client:
+        resp = await client.get(settings.arxiv_api_base, params=params)
+        resp.raise_for_status()
+
+    feed = feedparser.parse(resp.text)
+    if not feed.entries:
+        raise ValueError(f"No arXiv paper found for id: {clean_id}")
+
+    entry = feed.entries[0]
+
+    pdf_url = next(
+        (link.href for link in entry.links if getattr(link, "title", None) == "pdf"),
+        entry.id.replace("abs", "pdf"),
+    )
+
+    published_year = None
+    if getattr(entry, "published_parsed", None):
+        published_year = entry.published_parsed.tm_year
+
+    primary_category = getattr(entry, "arxiv_primary_category", {}).get("term")
+
+    return ArxivMetadata(
+        arxiv_id=clean_id,
+        title=entry.title.replace("\n", " ").strip(),
+        authors=[a.name for a in entry.authors],
+        abstract=entry.summary.replace("\n", " ").strip(),
+        published_year=published_year,
+        primary_category=primary_category,
+        pdf_url=pdf_url,
+    )
+
+
+async def download_arxiv_pdf(pdf_url: str, destination_path: str) -> None:
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+        resp = await client.get(pdf_url)
+        resp.raise_for_status()
+
+    with open(destination_path, "wb") as f:
+        f.write(resp.content)
+
+
+async def search_arxiv(query: str, max_results: int = 15) -> list[ArxivMetadata]:
+    """
+    Full-text search (Stage 3.2) — used by the novelty-check pipeline,
+    not ingestion, but lives here since it's the same API/parsing logic.
+    """
+    params = {
+        "search_query": f"all:{query}",
+        "start": 0,
+        "max_results": max_results,
+    }
+
+    async with httpx.AsyncClient(timeout=30) as client:
+        resp = await client.get(settings.arxiv_api_base, params=params)
+        resp.raise_for_status()
+
+    feed = feedparser.parse(resp.text)
+    results = []
+    for entry in feed.entries:
+        arxiv_id = entry.id.split("/abs/")[-1]
+        pdf_url = next(
+            (link.href for link in entry.links if getattr(link, "title", None) == "pdf"),
+            entry.id.replace("abs", "pdf"),
+        )
+        published_year = None
+        if getattr(entry, "published_parsed", None):
+            published_year = entry.published_parsed.tm_year
+        results.append(
+            ArxivMetadata(
+                arxiv_id=arxiv_id,
+                title=entry.title.replace("\n", " ").strip(),
+                authors=[a.name for a in entry.authors],
+                abstract=entry.summary.replace("\n", " ").strip(),
+                published_year=published_year,
+                primary_category=getattr(entry, "arxiv_primary_category", {}).get("term"),
+                pdf_url=pdf_url,
+            )
+        )
+    return results

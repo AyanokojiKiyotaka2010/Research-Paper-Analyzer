@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 interface User {
   id: string;
@@ -68,13 +69,12 @@ export default function DashboardPage() {
         </p>
       )}
 
-      {/* Placeholder tabs for future phases — each becomes a real route
-          once its backend service exists (Paper Explorer in Phase 2,
-          Idea Checker in Phase 4, Corpus in Phase 7). */}
-      <nav style={{ display: "flex", gap: 16, marginTop: 32, opacity: 0.5 }}>
-        <span>Paper Explorer (coming in Phase 2)</span>
-        <span>Idea Checker (coming in Phase 4)</span>
-        <span>Corpus (coming in Phase 7)</span>
+      {/* Idea Checker (Phase 4) and Corpus (Phase 7) are still placeholders;
+          Paper Explorer is live now that Phase 2 is built. */}
+      <nav style={{ display: "flex", gap: 16, marginTop: 32 }}>
+        <Link href="/papers">Paper Explorer</Link>
+        <span style={{ opacity: 0.5 }}>Idea Checker (coming in Phase 4)</span>
+        <span style={{ opacity: 0.5 }}>Corpus (coming in Phase 7)</span>
       </nav>
     </main>
   );

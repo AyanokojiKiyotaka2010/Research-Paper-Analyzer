@@ -1,6 +1,8 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    # pgvector/pgvector ships Postgres 16 with the pgvector extension
+    # pre-installed — same DB, adds vector(n) column support.
+    image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -10,6 +12,18 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+
+  grobid:
+    # GROBID parses academic PDFs into structured TEI XML — far better
+    # than generic text extraction for papers with equations/references.
+    # The "lite" image skips some heavier models; swap to the full image
+    # (grobid/grobid:0.8.0) later if parsing quality needs improving.
+    image: lfoppiano/grobid:0.8.0
+    restart: unless-stopped
+    ports:
+      - "8070:8070"
+    environment:
+      - JAVA_OPTS=-Xmx4g
 
 volumes:
   pgdata:

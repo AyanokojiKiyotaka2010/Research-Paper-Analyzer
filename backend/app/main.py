@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.routers import auth
+from app.routers import auth, papers
 
 settings = get_settings()
 
@@ -16,10 +16,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Domain routers — ingestion/novelty/corpus routers get added here in later phases
+# Domain routers — novelty/corpus routers get added here in later phases
 app.include_router(auth.router)
+app.include_router(papers.router)
 
 
 @app.get("/health")
-def health():
-    return {"status": "ok", "environment": settings.environment}
+async def health():
+    from app.services.grobid_client import is_grobid_alive
+
+    grobid_ok = await is_grobid_alive()
+    return {
+        "status": "ok",
+        "environment": settings.environment,
+        "grobid_available": grobid_ok,
+    }

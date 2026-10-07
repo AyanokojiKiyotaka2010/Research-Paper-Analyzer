@@ -16,3 +16,6 @@ out/
 # Misc
 .DS_Store
 *.log
+
+# Ingestion pipeline
+backend/uploads/

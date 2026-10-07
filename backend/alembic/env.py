@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from pathlib import Path
 
 from alembic import context
+import sqlalchemy as sa
 from sqlalchemy import engine_from_config, pool
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
@@ -40,6 +41,13 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        # pgvector's vector(n) column type requires the extension to exist
+        # before any migration referencing it runs. Autogenerate won't emit
+        # this on its own, so it's created here, once, ahead of every
+        # migration run — a no-op after the first time.
+        connection.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))
+        connection.commit()
+
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
             context.run_migrations()

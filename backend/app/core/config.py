@@ -22,6 +22,30 @@ class Settings(BaseSettings):
     # --- App ---
     environment: str = "development"
 
+    # --- Ingestion: external services ---
+    grobid_url: str = "http://localhost:8070"
+    grobid_timeout_seconds: int = 120
+
+    # --- Ingestion: external free APIs (no keys required) ---
+    arxiv_api_base: str = "http://export.arxiv.org/api/query"
+    crossref_api_base: str = "https://api.crossref.org"
+    semantic_scholar_api_base: str = "https://api.semanticscholar.org/graph/v1"
+    # Semantic Scholar allows unauthenticated use at a low rate limit;
+    # an optional free API key raises it substantially.
+    semantic_scholar_api_key: str | None = None
+
+    # --- LLM: Gemini (free tier) ---
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-1.5-flash"
+
+    # --- Embeddings (local, free — sentence-transformers) ---
+    embedding_model_name: str = "all-MiniLM-L6-v2"
+    embedding_dimensions: int = 384  # must match embedding_model_name's output size
+
+    # --- File storage ---
+    upload_dir: str = "./uploads"
+    max_upload_size_mb: int = 50
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 
