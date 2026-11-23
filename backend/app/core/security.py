@@ -3,7 +3,7 @@ Password hashing (argon2) and JWT creation/verification.
 """
 from datetime import datetime, timedelta, timezone
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -33,6 +33,10 @@ def _create_token(
     payload = {
         "sub": str(subject),
         "type": token_type,
+        # Unique per token. Without it, two tokens issued to the same user in the
+        # same second are identical strings, which breaks refresh-token rotation
+        # (unique constraint on stored tokens, and "old" == "new" for replay checks).
+        "jti": uuid4().hex,
         "iat": now,
         "exp": now + expires_delta,
     }

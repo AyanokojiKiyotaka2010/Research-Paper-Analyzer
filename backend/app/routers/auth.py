@@ -89,7 +89,12 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
         raise invalid_exc
 
     stored = db.query(RefreshToken).filter(RefreshToken.token == payload.refresh_token).first()
-    if stored is None or stored.revoked or stored.expires_at < datetime.now(timezone.utc):
+    if stored is None or stored.revoked:
+        raise invalid_exc
+    expires_at = stored.expires_at
+    if expires_at.tzinfo is None:  # some backends (e.g. SQLite) return naive datetimes
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at < datetime.now(timezone.utc):
         raise invalid_exc
 
     user = db.get(User, stored.user_id)

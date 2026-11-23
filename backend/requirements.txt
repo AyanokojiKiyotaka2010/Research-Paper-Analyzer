@@ -18,9 +18,9 @@ lxml==5.3.0
 google-generativeai==0.8.3
 pymupdf==1.24.11
 
-# sentence-transformers pulls in torch, which by default installs ~3GB of
-# unused CUDA/NVIDIA libraries even on machines with no GPU. Install the
-# CPU-only torch build FIRST (see README "Installing dependencies"), then
-# this line — pip will see torch already satisfied and skip the GPU build.
+# sentence-transformers pulls in torch. On Windows/macOS the default PyPI wheel is
+# already CPU-only. On Linux without a GPU, install CPU torch first to avoid
+# ~3GB of unused CUDA libraries:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
 sentence-transformers==3.1.1
 

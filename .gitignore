@@ -19,3 +19,6 @@ out/
 
 # Ingestion pipeline
 backend/uploads/
+
+# Tests
+.pytest_cache/

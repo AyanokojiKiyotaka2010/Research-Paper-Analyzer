@@ -4,10 +4,9 @@ Personal research assistant platform: ingests and structurally decomposes
 math/physics papers, checks research ideas against literature + your own
 corpus for novelty, and grows a persistent knowledge base over time.
 
-Status: **Phase 1 (Auth & Foundation) and Phase 2 (Paper Ingestion
-Pipeline) complete.** Visualization, novelty-check, recheck/monitoring,
-and corpus explorer features are not yet built — see `pipeline (current)`
-for the full staged plan.
+Status: **Phases 1 (Auth), 2 (Paper Ingestion), and 3 (Visualization) built.**
+Novelty-check, recheck/monitoring, and the corpus explorer are not yet built —
+see `pipeline (current)` for the full staged plan.
 
 ## Stack
 
@@ -15,6 +14,7 @@ for the full staged plan.
 - **Frontend**: Next.js 15 (App Router) + TypeScript
 - **Auth**: argon2 password hashing, JWT access/refresh tokens with rotation,
   httpOnly cookies (frontend never touches raw tokens in JS)
+- **Graphs**: Cytoscape.js (dependency + reference graphs), plain SVG (similarity map)
 - **Ingestion**: GROBID (PDF parsing) + arXiv/CrossRef/Semantic Scholar
   (fetch + reference resolution) + Gemini (structural decomposition) +
   sentence-transformers (local embeddings)
@@ -52,14 +52,8 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 
-# Install everything EXCEPT sentence-transformers first, then install
-# a CPU-only torch build, THEN sentence-transformers. Doing it in this
-# order avoids pip pulling ~3GB of unused CUDA/NVIDIA libraries if you
-# don't have a GPU (sentence-transformers depends on torch, and torch's
-# default PyPI wheel assumes you might want GPU support).
-pip install -r requirements.txt --no-deps sentence-transformers==3.1.1
-pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
+# (Linux without a GPU: see the note in requirements.txt about CPU-only torch.)
 
 cp .env.example .env
 # Edit .env:
@@ -106,6 +100,11 @@ usually specific enough to diagnose (e.g. "GROBID unreachable" means the
 container isn't up yet; a Gemini error usually means the API key is
 missing or invalid).
 
+## Testing
+
+See [TESTING.md](TESTING.md). In short: `pytest` in `backend/` (offline, ~10s), then
+`python scripts/smoke_test.py` against the running stack, then a browser check.
+
 ## Project layout
 
 ```
@@ -116,7 +115,7 @@ backend/
     models/     — User, RefreshToken, AuditLog, Paper, StructuralBlock,
                   Claim/ClaimDependency, Reference, BlockEmbedding
     schemas/    — Pydantic request/response models
-    routers/    — API routes: auth.py, papers.py
+    routers/    — API routes: auth.py, papers.py (incl. graph endpoints)
     services/
       sources/            — arXiv, CrossRef, Semantic Scholar clients
       llm/                — Gemini client
@@ -127,6 +126,7 @@ backend/
       reference_resolution.py      — bibliography -> resolved metadata
       embedding_service.py         — local sentence-transformers embeddings
       ingestion_pipeline.py        — orchestrates all of the above per paper
+      graph_builder.py             — claims/references -> node/edge JSON for the graph views
       audit.py            — reusable logging, used by every service above
   alembic/      — DB migrations
 
@@ -136,7 +136,8 @@ frontend/
     api/papers/   — paper ingest/list/detail proxy routes
     login/, register/, dashboard/  — auth pages
     papers/, papers/[id]/          — paper list (with ingest form) and detail view
-  lib/            — shared config + server-side auth helper
+  components/graphs/  — DependencyGraph, ReferenceGraph, SimilarityMap, Cytoscape hook
+  lib/            — shared config, server-side auth helper, graph types
 ```
 
 ## How ingestion works (Stage 2)
@@ -166,6 +167,32 @@ frontend/
 This all runs as a FastAPI background task — the ingest endpoints return
 immediately (202 Accepted) with a `Paper` row in `pending` status, and the
 frontend polls `GET /papers/{id}` to show live progress.
+
+## Visualization (Stage 2.6)
+
+A paper's detail page gains **Dependency graph** and **Reference graph** tabs once
+its status is `complete`. They render data Stage 2 already stored; the only new
+backend code is two read-only endpoints that serve node/edge JSON:
+
+- `GET /papers/{id}/graph/dependencies` — claims as nodes, "supports" edges
+  pointing from a supporting claim to the claim that depends on it
+- `GET /papers/{id}/graph/references` — this paper at the center, one node per
+  stored reference, with year/field/abstract/resolution status
+
+**Dependency graph** — layered layout (dagre), nodes colored by the type of block
+the claim came from. Click a claim to highlight everything it transitively depends
+on and everything that depends on it; the rest dims, and the side panel lists direct
+dependencies and dependents (click one to jump to it).
+
+**Reference graph** — depth-1 citation graph. Color by field or by publication year
+(toggle). References that resolved against CrossRef/Semantic Scholar sit on the inner
+ring; unresolved ones are hollow on the outer ring. Hover for the title, click for
+authors, DOI link, and abstract.
+
+**Similarity map** (`components/graphs/SimilarityMap.tsx`) — the novelty-check view
+from the pipeline doc: your idea at the center, candidates placed by similarity score
+(closer = more similar) and colored by Stage 3.5 verdict. The component is finished
+but nothing renders it yet; Phase 4 will supply the candidate data.
 
 ## Design notes / decisions made
 
@@ -246,3 +273,20 @@ In short: control flow, data model, and error handling throughout the
 pipeline are well-tested. The actual quality of GROBID's parsing and
 Gemini's tagging/extraction on real papers is unverified and worth
 checking first.
+
+**New in Phase 3:**
+- **Verified:** graph-builder logic against a real SQLAlchemy session (edge
+  direction, orphan-edge filtering, label truncation, unresolved-reference
+  fallback), and all three graph components rendered in headless Chromium with
+  mock data (layout, click-to-expand dimming, side panels, color-mode toggle, no
+  console errors).
+- **Not verified:** the graph tabs against a live backend with a real ingested
+  paper. The data path (API endpoints -> Next proxy -> components) type-checks and
+  builds but was never run end to end.
+- **Dependency graphs will often be sparse.** Claims are extracted only from
+  theorem/lemma/result blocks, so definitions never become nodes, and links come
+  from best-effort substring matching. Extracting definitions as claims would give
+  the Definitions -> Theorems -> Results chains the pipeline doc describes.
+- **Reference graph is depth 1.** The pipeline doc mentions shallow recursion;
+  each extra level costs one Semantic Scholar call per reference, which Stage 2.4
+  avoids to stay within free rate limits.

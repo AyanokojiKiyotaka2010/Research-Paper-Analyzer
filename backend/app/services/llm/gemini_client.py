@@ -48,7 +48,16 @@ async def generate_json(prompt: str, *, temperature: float = 0.1) -> dict | list
         ),
     )
 
-    raw = response.text.strip()
+    return parse_json_text(response.text)
+
+
+def parse_json_text(text: str) -> dict | list:
+    """
+    Parses a model response that should be pure JSON. Raises ValueError if it
+    isn't valid JSON — callers should treat that as a retryable failure, not
+    silently proceed with garbage data.
+    """
+    raw = text.strip()
     # Defensive: strip markdown code fences if the model adds them despite
     # response_mime_type — some Gemini versions have done this inconsistently.
     if raw.startswith("```"):

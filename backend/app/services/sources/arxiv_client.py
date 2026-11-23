@@ -12,7 +12,9 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-_ARXIV_ID_RE = re.compile(r"(\d{4}\.\d{4,5}(v\d+)?)")
+# New-style ids (2401.12345, 2401.12345v2) and old-style ids used by pre-2007
+# papers (math/0211159, math.NT/0309302v1).
+_ARXIV_ID_RE = re.compile(r"(\d{4}\.\d{4,5}(?:v\d+)?|[a-z\-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)")
 
 
 @dataclass

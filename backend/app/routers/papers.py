@@ -12,6 +12,7 @@ from app.models.paper import IngestStatus, Paper, PaperSourceType
 from app.models.reference import Reference
 from app.models.structural_block import StructuralBlock
 from app.models.user import User
+from app.schemas.graph import GraphOut
 from app.schemas.paper import (
     ClaimOut,
     IngestArxivRequest,
@@ -23,6 +24,7 @@ from app.schemas.paper import (
     StructuralBlockOut,
 )
 from app.services.audit import log_action
+from app.services.graph_builder import build_dependency_graph, build_reference_graph
 from app.services.ingestion_pipeline import run_ingestion
 from app.services.sources.arxiv_client import extract_arxiv_id
 
@@ -194,6 +196,33 @@ def get_paper(
         ],
         references=[ReferenceOut.model_validate(r) for r in references],
     )
+
+
+def _get_owned_paper(db: Session, paper_id: uuid.UUID, user: User) -> Paper:
+    paper = db.get(Paper, paper_id)
+    if paper is None or paper.owner_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Paper not found")
+    return paper
+
+
+@router.get("/{paper_id}/graph/dependencies", response_model=GraphOut)
+def get_dependency_graph(
+    paper_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    paper = _get_owned_paper(db, paper_id, user)
+    return build_dependency_graph(db, paper.id)
+
+
+@router.get("/{paper_id}/graph/references", response_model=GraphOut)
+def get_reference_graph(
+    paper_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    paper = _get_owned_paper(db, paper_id, user)
+    return build_reference_graph(db, paper)
 
 
 @router.delete("/{paper_id}", status_code=status.HTTP_204_NO_CONTENT)

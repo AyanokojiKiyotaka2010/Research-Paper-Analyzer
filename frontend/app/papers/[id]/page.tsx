@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import DependencyGraph from "@/components/graphs/DependencyGraph";
+import ReferenceGraph from "@/components/graphs/ReferenceGraph";
 
 interface Block {
   id: string;
@@ -50,6 +52,7 @@ export default function PaperDetailPage() {
   const router = useRouter();
   const [paper, setPaper] = useState<PaperDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<"overview" | "dependencies" | "references">("overview");
 
   const loadPaper = useCallback(async () => {
     const res = await fetch(`/api/papers/${params.id}`);
@@ -116,6 +119,48 @@ export default function PaperDetailPage() {
         </p>
       )}
 
+      {paper.status === "complete" && (
+        <div style={{ display: "flex", gap: 8, marginTop: 16, borderBottom: "1px solid #ddd" }}>
+          {(
+            [
+              ["overview", "Overview"],
+              ["dependencies", "Dependency graph"],
+              ["references", "Reference graph"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              style={{
+                padding: "8px 12px",
+                border: "none",
+                background: "transparent",
+                cursor: "pointer",
+                fontWeight: tab === key ? 700 : 400,
+                borderBottom: tab === key ? "2px solid #111827" : "2px solid transparent",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {paper.status === "complete" && tab === "dependencies" && (
+        <section style={{ marginTop: 24 }}>
+          <DependencyGraph paperId={paper.id} />
+        </section>
+      )}
+
+      {paper.status === "complete" && tab === "references" && (
+        <section style={{ marginTop: 24 }}>
+          <ReferenceGraph paperId={paper.id} />
+        </section>
+      )}
+
+      {(tab === "overview" || paper.status !== "complete") && (
+        <>
       {paper.abstract && (
         <section style={{ marginTop: 24 }}>
           <h2 style={{ fontSize: 16 }}>Abstract</h2>
@@ -172,6 +217,8 @@ export default function PaperDetailPage() {
             ))}
           </ul>
         </section>
+      )}
+        </>
       )}
     </main>
   );
