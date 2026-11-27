@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.routers import auth, papers
+from app.routers import auth, ideas, papers
 
 settings = get_settings()
 
@@ -19,6 +19,7 @@ app.add_middleware(
 # Domain routers — novelty/corpus routers get added here in later phases
 app.include_router(auth.router)
 app.include_router(papers.router)
+app.include_router(ideas.router)
 
 
 @app.get("/health")

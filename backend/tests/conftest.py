@@ -74,6 +74,9 @@ def client(engine, monkeypatch):
     # Ingestion normally runs as a background task that hits the network; the
     # API tests only care that it gets scheduled, so make it a no-op.
     monkeypatch.setattr(papers_router, "_run_ingestion_in_background", lambda paper_id: None)
+    import app.routers.ideas as ideas_router
+
+    monkeypatch.setattr(ideas_router, "_run_check_in_background", lambda check_id: None)
 
     with TestClient(app) as test_client:
         yield test_client

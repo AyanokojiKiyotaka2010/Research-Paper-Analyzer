@@ -164,20 +164,17 @@ async def _decompose_stage(db: Session, paper: Paper, tei_document):
     claim_rows_by_summary: dict[str, Claim] = {}
     pending_dependencies: list[tuple[Claim, list[str]]] = []
 
-    for block in tagged_blocks:
-        if block.block_type not in _CLAIM_BEARING_TYPES:
-            continue
-        extracted = await structural_decomposition.extract_claims(block)
-        for claim in extracted:
-            row = Claim(
-                paper_id=paper.id,
-                source_block_id=block_rows[block.sequence].id,
-                statement=claim.statement,
-            )
-            db.add(row)
-            db.flush()
-            claim_rows_by_summary[claim.statement] = row
-            pending_dependencies.append((row, claim.depends_on_summaries))
+    claim_blocks = [b for b in tagged_blocks if b.block_type in _CLAIM_BEARING_TYPES]
+    for claim in await structural_decomposition.extract_claims_batch(claim_blocks):
+        row = Claim(
+            paper_id=paper.id,
+            source_block_id=block_rows[claim.block_sequence].id,
+            statement=claim.statement,
+        )
+        db.add(row)
+        db.flush()
+        claim_rows_by_summary[claim.statement] = row
+        pending_dependencies.append((row, claim.depends_on_summaries))
 
     db.commit()
 

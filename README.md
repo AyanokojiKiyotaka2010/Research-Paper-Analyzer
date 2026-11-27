@@ -4,8 +4,8 @@ Personal research assistant platform: ingests and structurally decomposes
 math/physics papers, checks research ideas against literature + your own
 corpus for novelty, and grows a persistent knowledge base over time.
 
-Status: **Phases 1 (Auth), 2 (Paper Ingestion), and 3 (Visualization) built.**
-Novelty-check, recheck/monitoring, and the corpus explorer are not yet built —
+Status: **Phases 1 (Auth), 2 (Paper Ingestion), 3 (Visualization) and 4 (Novelty Check) built.**
+Recheck/monitoring (Phase 5) and the corpus explorer (Phase 7) are not yet built —
 see `pipeline (current)` for the full staged plan.
 
 ## Stack
@@ -16,7 +16,7 @@ see `pipeline (current)` for the full staged plan.
   httpOnly cookies (frontend never touches raw tokens in JS)
 - **Graphs**: Cytoscape.js (dependency + reference graphs), plain SVG (similarity map)
 - **Ingestion**: GROBID (PDF parsing) + arXiv/CrossRef/Semantic Scholar
-  (fetch + reference resolution) + Gemini (structural decomposition) +
+  (fetch + reference resolution) + Gemini (structural decomposition, novelty check) +
   sentence-transformers (local embeddings)
 
 ## Prerequisites
@@ -24,7 +24,7 @@ see `pipeline (current)` for the full staged plan.
 - Python 3.11+
 - Node.js 20+
 - Docker (for local Postgres + GROBID) — or your own instances of each
-- A free Gemini API key from https://aistudio.google.com/app/apikey
+- A free Gemini API key from https://aistudio.google.com/app/apikey (read "Gemini setup, quotas and privacy" below first)
   (structural decomposition won't work without one)
 
 ## Setup
@@ -115,7 +115,7 @@ backend/
     models/     — User, RefreshToken, AuditLog, Paper, StructuralBlock,
                   Claim/ClaimDependency, Reference, BlockEmbedding
     schemas/    — Pydantic request/response models
-    routers/    — API routes: auth.py, papers.py (incl. graph endpoints)
+    routers/    — API routes: auth.py, papers.py (incl. graph endpoints), ideas.py
     services/
       sources/            — arXiv, CrossRef, Semantic Scholar clients
       llm/                — Gemini client
@@ -127,6 +127,7 @@ backend/
       embedding_service.py         — local sentence-transformers embeddings
       ingestion_pipeline.py        — orchestrates all of the above per paper
       graph_builder.py             — claims/references -> node/edge JSON for the graph views
+      novelty/                     — fingerprint, retrieval, ranking, comparison, verdict, pipeline
       audit.py            — reusable logging, used by every service above
   alembic/      — DB migrations
 
@@ -137,6 +138,8 @@ frontend/
     login/, register/, dashboard/  — auth pages
     papers/, papers/[id]/          — paper list (with ingest form) and detail view
   components/graphs/  — DependencyGraph, ReferenceGraph, SimilarityMap, Cytoscape hook
+  components/novelty/ — NoveltyCheckView, VerdictBadge
+  app/ideas/, app/api/ideas/  — Idea Checker pages and proxy routes
   lib/            — shared config, server-side auth helper, graph types
 ```
 
@@ -168,6 +171,72 @@ This all runs as a FastAPI background task — the ingest endpoints return
 immediately (202 Accepted) with a `Paper` row in `pending` status, and the
 frontend polls `GET /papers/{id}` to show live progress.
 
+## Gemini setup, quotas and privacy
+
+**Check these before relying on any AI step.** Google changes Gemini model names and free-tier
+limits often, and these notes reflect what was found in November 2026:
+
+- **Models get retired.** `gemini-1.5-flash` is no longer available to new projects, and
+  `gemini-2.5-flash` and `gemini-2.0-flash` have passed their shutdown dates. The defaults in
+  `backend/.env.example` (`gemini-3.5-flash-lite`, with `gemini-3.1-flash-lite` and
+  `gemini-3.5-flash` as fallbacks) are current as of this writing; see
+  https://ai.google.dev/gemini-api/docs/deprecations. If you see "model not available" errors,
+  update `GEMINI_MODEL` / `GEMINI_FALLBACK_MODELS` in `.env`. **If you created `.env` from an
+  older `.env.example`, replace its `GEMINI_MODEL=gemini-1.5-flash` line.**
+- **Free-tier quotas are small and unpublished.** Google no longer publishes them; independent
+  measurements in October 2026 found about 5 requests/minute and 20/day for `gemini-3.5-flash`
+  and about 15/minute for the lite models, and sources disagree. Check your own project's limits at
+  https://aistudio.google.com/rate-limit. Quotas are counted per model, so the fallback models add
+  headroom.
+- **The app is built around that:** calls are spaced out, a per-minute limit is waited out, a
+  per-day limit or retired model moves on to the next model, and work is batched (one call for a
+  paper's claims; about 3 to 4 calls for a whole novelty check). When every model is exhausted you
+  get a clear message, and a novelty check reports itself **inconclusive** rather than guessing.
+- **Privacy.** On Gemini's free (unpaid) tier, Google's terms (versions archived through October
+  2025; read the current terms yourself) say submitted content may be used to improve its products
+  and reviewed by humans. Novelty checks send your **idea text** to Gemini and **search keywords**
+  to arXiv and Semantic Scholar; ingestion sends **paper text** to Gemini. Don't put unpublished
+  work you need to keep confidential through the free tier: describe it in general terms, or use a
+  setup whose data terms you have read and accept. https://ai.google.dev/gemini-api/terms
+
+## Novelty check (Stage 3)
+
+The **Idea Checker** (`/ideas`) takes a description of an idea and reports whether similar work
+already exists, as one of five graded verdicts with its reasoning, never a bare yes/no:
+
+| Verdict | Meaning |
+|---|---|
+| Confirmed overlap | a paper states the same result using the same method |
+| Same result, different method | same destination, different path (the method may still be new) |
+| Partial overlap | adjacent work sharing some ingredients, or too little text to decide |
+| No overlap found | nothing close turned up **in the sources searched**; not proof of novelty |
+| Inconclusive | the check could not examine enough (all sources down, or no comparison succeeded) |
+
+How it works: (1) the idea is **fingerprinted** (the construct, domain, method, parameters, and
+search queries); (2) **arXiv, Semantic Scholar and your own ingested corpus** are searched, with
+the corpus searched by embedding similarity (pgvector); (3) results are merged, de-duplicated and
+ranked, and the top 12 kept; (4) Gemini compares your idea with each candidate, a few at a time;
+(5) a **deterministic** rule set (not the LLM) turns the comparisons into one verdict; (6) the check
+is stored in your **ledger** with its date, idea, verdict and sources (searchable by text, date and
+verdict).
+
+Guard rails that keep the output honest:
+
+- A claimed overlap must come with a **verbatim quote** from the candidate's text, and the quote is
+  checked against that text. An unverifiable claim is downgraded to "partial overlap" and flagged.
+- Stated confidence is **capped by what was actually seen**: an abstract alone caps at "moderate",
+  a title alone at "low"; only text from your own corpus can reach "high".
+- "No overlap found" is **never "high" confidence**, and is "moderate" only if every external source
+  was searched, embeddings were available, and at least 5 papers were compared.
+- A source that failed, a quota that ran out mid-check, or missing embeddings all lower confidence
+  and are listed under **"What would change this verdict"**, along with concrete papers to read.
+- Candidates the model skipped are shown as "not compared", never silently counted as "no overlap".
+- Only one check runs at a time per user, to protect the Gemini quota.
+
+**Upgrading an existing install to Phase 4:** this adds two tables, so from `backend/` run
+`pip install -r requirements.txt`, then `alembic revision --autogenerate -m "novelty checks"` and
+`alembic upgrade head`.
+
 ## Visualization (Stage 2.6)
 
 A paper's detail page gains **Dependency graph** and **Reference graph** tabs once
@@ -190,9 +259,8 @@ ring; unresolved ones are hollow on the outer ring. Hover for the title, click f
 authors, DOI link, and abstract.
 
 **Similarity map** (`components/graphs/SimilarityMap.tsx`) — the novelty-check view
-from the pipeline doc: your idea at the center, candidates placed by similarity score
-(closer = more similar) and colored by Stage 3.5 verdict. The component is finished
-but nothing renders it yet; Phase 4 will supply the candidate data.
+from the pipeline doc: your idea at the center, candidates placed by retrieval score
+(closer = higher) and colored by verdict. It is used on each novelty check's page.
 
 ## Design notes / decisions made
 
@@ -290,3 +358,32 @@ checking first.
 - **Reference graph is depth 1.** The pipeline doc mentions shallow recursion;
   each extra level costs one Semantic Scholar call per reference, which Stage 2.4
   avoids to stay within free rate limits.
+
+**New in Phase 4:**
+- **Verified (offline):** fingerprint parsing; merging/ranking; quote verification; the
+  comparison step (batching, missing/garbled replies, quota exhaustion mid-run); every verdict rule;
+  the full pipeline end to end against a real database session with a fake Gemini that reads the
+  actual prompts; corpus search including that it only ever sees the owner's papers; the API
+  (validation, one-at-a-time rule, ownership, ledger filters); and the verdict screens rendered in
+  a browser with mock data. Key rules were also checked by deliberately breaking them and
+  confirming the tests fail.
+- **Not verified:** anything involving the real services. Gemini's actual replies to the
+  fingerprint and comparison prompts, arXiv and Semantic Scholar search quality and rate limits, the
+  Gemini error formats the quota handling relies on, and the pgvector query in corpus search (tests
+  use a Python fallback on SQLite). Run `python scripts/smoke_test.py --novelty` against the real
+  stack, then judge a few verdicts yourself against papers you know.
+- **The comparison is only as good as the text it sees.** For papers from arXiv/Semantic Scholar
+  that is the abstract, so overlap that appears only in a paper's body is invisible; the verdict
+  says so. Ingesting a paper into your corpus gives later checks its sections and claims.
+- **Ranking is a heuristic.** The blend of embedding and keyword similarity decides which 12 papers
+  get compared; it is not tuned. A relevant paper that ranks outside the top 12 is never compared.
+- **Search recall is limited by the queries.** arXiv queries are ANDed keyword searches; if the idea
+  uses non-standard names for its objects, relevant work can be missed. Rephrase and re-check.
+- **Quota.** Each check uses roughly 4 to 5 Gemini calls plus one per ingested paper. On a small free
+  quota that is a few checks a day.
+
+**Fixed while building Phase 4 (affects Phases 1 to 2):** the Gemini SDK and default model from
+Phase 2 were out of date (see "Gemini setup" above); claim extraction used one Gemini call per
+theorem block and is now one call per paper; arXiv requests now use https and follow redirects;
+refresh tokens issued within the same second were identical (breaking rotation), and now carry a
+unique id.

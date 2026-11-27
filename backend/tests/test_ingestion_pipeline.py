@@ -124,9 +124,11 @@ def test_decompose_persists_blocks_and_only_extracts_claims_from_claim_bearing_t
     ]
     extract = AsyncMock(return_value=[ExtractedClaim("Prime gaps are bounded", 1, [])])
     with patch(f"{P}.structural_decomposition.tag_sections", AsyncMock(return_value=tagged)), \
-         patch(f"{P}.structural_decomposition.extract_claims", extract):
+         patch(f"{P}.structural_decomposition.extract_claims_batch", extract):
         run(pipeline._decompose_stage(db, paper, MagicMock(sections=[object()])))
-    assert extract.call_count == 1  # theorem only; definition and proof are skipped
+    assert extract.call_count == 1  # one batched call
+    sent = extract.call_args.args[0]
+    assert [b.block_type for b in sent] == ["theorem"]  # definition and proof are not sent
     assert db.query(StructuralBlock).filter_by(paper_id=paper.id).count() == 3
     assert db.query(Claim).filter_by(paper_id=paper.id).count() == 1
 
@@ -135,11 +137,11 @@ def test_decompose_links_dependencies_in_the_right_direction(db):
     paper = _paper(db)
     tagged = [TaggedBlock("theorem", "Theorem 1", "...", 0), TaggedBlock("theorem", "Theorem 2", "...", 1)]
     claims = [
-        [ExtractedClaim("prime gaps are bounded for large n", 0, [])],
-        [ExtractedClaim("the bound improves asymptotically", 1, ["prime gaps are bounded"])],
+        ExtractedClaim("prime gaps are bounded for large n", 0, []),
+        ExtractedClaim("the bound improves asymptotically", 1, ["prime gaps are bounded"]),
     ]
     with patch(f"{P}.structural_decomposition.tag_sections", AsyncMock(return_value=tagged)), \
-         patch(f"{P}.structural_decomposition.extract_claims", AsyncMock(side_effect=claims)):
+         patch(f"{P}.structural_decomposition.extract_claims_batch", AsyncMock(return_value=claims)):
         run(pipeline._decompose_stage(db, paper, MagicMock(sections=[object(), object()])))
     deps = db.query(ClaimDependency).all()
     assert len(deps) == 1
@@ -177,7 +179,7 @@ def test_full_pipeline_end_to_end(db, tmp_path, monkeypatch):
 
     async def fake_gemini(prompt, **kw):
         if "extracting formal" in prompt:
-            return [{"statement": "Gaps are bounded for large n", "depends_on_summaries": []}]
+            return [{"block_sequence": 1, "statement": "Gaps are bounded for large n", "depends_on_summaries": []}]
         return [{"block_type": "introduction", "title": None}, {"block_type": "theorem", "title": "Theorem 1"}, {"block_type": "other", "title": None}]
 
     hit = CrossrefMetadata(doi="10.1234/example.2019", title="On Prime Gaps", authors=["Alice Johnson"], abstract="abs", published_year=2019)

@@ -10,3 +10,4 @@ from app.models.structural_block import StructuralBlock, BlockType  # noqa: F401
 from app.models.claim import Claim, ClaimDependency  # noqa: F401
 from app.models.reference import Reference  # noqa: F401
 from app.models.embedding import BlockEmbedding  # noqa: F401
+from app.models.novelty import NoveltyCheck, NoveltyCandidate  # noqa: F401

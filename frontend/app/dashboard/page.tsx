@@ -69,11 +69,11 @@ export default function DashboardPage() {
         </p>
       )}
 
-      {/* Idea Checker (Phase 4) and Corpus (Phase 7) are still placeholders;
-          Paper Explorer is live now that Phase 2 is built. */}
+      {/* Corpus (Phase 7) is still a placeholder; Paper Explorer and the
+          Idea Checker are live. */}
       <nav style={{ display: "flex", gap: 16, marginTop: 32 }}>
         <Link href="/papers">Paper Explorer</Link>
-        <span style={{ opacity: 0.5 }}>Idea Checker (coming in Phase 4)</span>
+        <Link href="/ideas">Idea Checker</Link>
         <span style={{ opacity: 0.5 }}>Corpus (coming in Phase 7)</span>
       </nav>
     </main>

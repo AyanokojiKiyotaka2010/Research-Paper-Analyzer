@@ -24,6 +24,7 @@ class SemanticScholarMetadata:
     year: int | None
     doi: str | None
     field: str | None
+    arxiv_id: str | None = None
 
 
 def _headers() -> dict:
@@ -44,6 +45,7 @@ def _parse_paper(data: dict) -> SemanticScholarMetadata:
         year=data.get("year"),
         doi=(data.get("externalIds") or {}).get("DOI"),
         field=fields[0] if fields else None,
+        arxiv_id=(data.get("externalIds") or {}).get("ArXiv"),
     )
 
 

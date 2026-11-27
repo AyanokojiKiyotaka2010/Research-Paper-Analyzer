@@ -47,7 +47,7 @@ async def fetch_arxiv_metadata(arxiv_id: str) -> ArxivMetadata:
     clean_id = extract_arxiv_id(arxiv_id)
     params = {"id_list": clean_id}
 
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
         resp = await client.get(settings.arxiv_api_base, params=params)
         resp.raise_for_status()
 
@@ -88,18 +88,42 @@ async def download_arxiv_pdf(pdf_url: str, destination_path: str) -> None:
         f.write(resp.content)
 
 
-async def search_arxiv(query: str, max_results: int = 15) -> list[ArxivMetadata]:
+_QUERY_STOPWORDS = {
+    "the", "and", "for", "with", "from", "that", "this", "into", "via", "using", "use", "its",
+    "are", "was", "were", "has", "have", "than", "then", "over", "under", "between", "their",
+}
+
+
+def build_arxiv_query(text: str, max_terms: int = 4) -> str:
     """
-    Full-text search (Stage 3.2) — used by the novelty-check pipeline,
-    not ingestion, but lives here since it's the same API/parsing logic.
+    Turns free text into a safe arXiv `all:` query: letters/digits/hyphens only
+    (so nothing in an LLM-written query can inject arXiv query syntax), stopwords
+    dropped, de-duplicated, and capped. Terms are ANDed, so fewer terms = broader.
+    """
+    terms: list[str] = []
+    for word in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]+", text):
+        lowered = word.lower()
+        if len(lowered) < 3 or lowered in _QUERY_STOPWORDS or lowered in terms:
+            continue
+        terms.append(lowered)
+    terms = terms[:max_terms]
+    if not terms:
+        raise ValueError(f"No usable search terms in: {text!r}")
+    return " AND ".join(f"all:{t}" for t in terms)
+
+
+async def search_arxiv(query: str, max_results: int = 15, *, max_terms: int = 4) -> list[ArxivMetadata]:
+    """
+    Keyword search (Stage 3.2) — used by the novelty-check pipeline, not
+    ingestion, but lives here since it's the same API/parsing logic.
     """
     params = {
-        "search_query": f"all:{query}",
+        "search_query": build_arxiv_query(query, max_terms=max_terms),
         "start": 0,
         "max_results": max_results,
     }
 
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
         resp = await client.get(settings.arxiv_api_base, params=params)
         resp.raise_for_status()
 

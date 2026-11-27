@@ -16,6 +16,8 @@ Expected: all tests pass. What they cover:
 | File | Covers |
 |---|---|
 | `test_auth_api.py` | register/login/me, duplicate + weak-password rejection, token-type separation, refresh rotation + replay rejection, logout, audit log |
+| `test_gemini_client.py` | quota-aware retries, per-minute vs per-day limits, model fallback, call spacing (with scripted fake API errors) |
+| `test_novelty_logic.py`, `test_novelty_retrieval.py`, `test_novelty_pipeline.py`, `test_ideas_api.py` | the novelty check: fingerprinting, retrieval, ranking, quote verification, every verdict rule, the full pipeline, the ledger API |
 | `test_papers_api.py` | ingest endpoints (arXiv/DOI/upload), validation, list/detail, **per-user isolation**, graph endpoints, delete |
 | `test_ingestion_pipeline.py` | every ingestion stage, the GROBID→PyMuPDF fallback, claim-dependency linking, and a full run through all stages |
 | `test_graph_builder.py` | graph edge direction, truncation, orphan-edge filtering |
@@ -47,9 +49,21 @@ extracted data and both graph endpoints, then deletes the paper. Options:
   the default ML paper usually yields no formal claims, which is a warning, not a failure
 - `--keep` — don't delete the paper, so you can open it in the UI afterwards
 - `--timeout 600` — allow longer for slow first runs (the embedding model downloads on first use)
+- `--novelty` — also run a novelty check (uses ~5 Gemini calls, and the idea text is sent to Google, so keep `--idea` generic)
 
 If ingestion fails, the script prints the paper's error message plus a hint
 (GROBID down, missing Gemini key, model download, arXiv fetch).
+
+## Novelty check: what to look at yourself
+
+The smoke test (`--novelty`) checks the structure and the honesty rules, not whether the verdict is
+*right*. After one real check, open it in the browser (`/ideas`) and judge it:
+
+1. **How your idea was read** — does the core construct match what you meant? If not, the rest is off; rephrase and re-run.
+2. **Sources checked** — all of arXiv, Semantic Scholar and your corpus should say `ok`. A `failed`/`partial` source means weaker coverage.
+3. **Papers compared** — are the closest papers plausibly the right ones? Click the top few: do the quoted excerpts really appear in the paper?
+4. **A test you can trust:** check an idea you *know* is published (a theorem from a paper you've read, described in your own words). It should come back as an overlap. If it says "no overlap", the retrieval or queries missed it; tell me which paper and I'll diagnose it.
+5. **The ledger** — your checks listed with filters by text, date and verdict.
 
 ## 3. Database spot-check
 
@@ -68,6 +82,8 @@ select count(*) from claim_dependencies;
 select count(*) from "references";
 select count(*) from block_embeddings;
 select action_type, count(*) from audit_log group by action_type;
+select overall_verdict, confidence, status from novelty_checks;
+select count(*) from novelty_candidates;
 \q
 ```
 
@@ -108,4 +124,8 @@ Should print `384` (downloads ~90MB of model weights the first time).
 | Paper `failed`: GROBID | container still starting; wait and re-ingest |
 | Paper `failed`: Gemini / API key | `GEMINI_API_KEY` missing in `backend/.env`; restart the backend after editing |
 | Claims tab empty | normal for non-math papers; also check Gemini free-tier rate limits |
+| "model not available to this API key" | your `.env` still names a retired model (e.g. `gemini-1.5-flash`); see README "Gemini setup" |
+| Check/paper `failed`: "quota is used up" | Gemini free-tier quota for every configured model; wait for the daily reset (midnight Pacific) or add a model with quota to `GEMINI_FALLBACK_MODELS` |
+| Novelty check is `Inconclusive` | sources down or Gemini quota ran out mid-check; the summary says which; re-run later |
+| "A novelty check is already running" | one check at a time per user; wait for it (a stuck one stops blocking after 30 minutes) |
 | Frontend 401 loops back to login | backend not running, or `BACKEND_URL` wrong in `frontend/.env.local` |

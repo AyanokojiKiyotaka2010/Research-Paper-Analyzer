@@ -26,17 +26,22 @@ export const BLOCK_COLORS: Record<string, string> = {
   other: "#6b7280",
 };
 
-// Stage 3.5 verdict categories, used by the novelty-check similarity map
-// (Phase 4 will supply the data; the component is ready for it).
+// Stage 3.5 verdict categories. INCONCLUSIVE (the check could not examine
+// enough to say anything) and NOT_COMPARED (a candidate the model never judged)
+// are additions, so that "we couldn't tell" is never drawn as "no overlap".
 export type Verdict =
   | "CONFIRMED_OVERLAP"
   | "RESULT_OVERLAP_METHOD_DIFFERS"
   | "PARTIAL_OVERLAP"
-  | "NO_OVERLAP_FOUND";
+  | "NO_OVERLAP_FOUND"
+  | "INCONCLUSIVE"
+  | "NOT_COMPARED";
 
 export const VERDICT_STYLE: Record<Verdict, { color: string; label: string }> = {
   CONFIRMED_OVERLAP: { color: "#dc2626", label: "Confirmed overlap" },
-  RESULT_OVERLAP_METHOD_DIFFERS: { color: "#ea580c", label: "Result overlap, method differs" },
+  RESULT_OVERLAP_METHOD_DIFFERS: { color: "#ea580c", label: "Same result, different method" },
   PARTIAL_OVERLAP: { color: "#ca8a04", label: "Partial overlap" },
   NO_OVERLAP_FOUND: { color: "#6b7280", label: "No overlap found" },
+  INCONCLUSIVE: { color: "#7c3aed", label: "Inconclusive" },
+  NOT_COMPARED: { color: "#cbd5e1", label: "Not compared" },
 };
