@@ -116,7 +116,7 @@ async def ingest_upload(
     contents = await file.read()
     if len(contents) > _MAX_UPLOAD_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=413,
             detail=f"File exceeds {settings.max_upload_size_mb}MB limit",
         )
 

@@ -120,6 +120,7 @@ Should print `384` (downloads ~90MB of model weights the first time).
 | Symptom | Likely cause |
 |---|---|
 | `alembic upgrade head` errors on `vector` | Postgres isn't the pgvector image; use `docker compose up -d` from this repo |
+| `pip install` fails with a dependency conflict or tries to compile something | you are not on Python 3.12+ or are using an old copy of `requirements.txt`; run `python --version`, make a fresh venv, and reinstall |
 | Paper stuck at `fetching` | no internet from the backend, or arXiv is rate limiting; check the uvicorn terminal |
 | Paper `failed`: GROBID | container still starting; wait and re-ingest |
 | Paper `failed`: Gemini / API key | `GEMINI_API_KEY` missing in `backend/.env`; restart the backend after editing |

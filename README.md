@@ -21,7 +21,7 @@ see `pipeline (current)` for the full staged plan.
 
 ## Prerequisites
 
-- Python 3.11+
+- Python 3.12 or newer (the dependency set is tested on 3.12 and 3.14)
 - Node.js 20+
 - Docker (for local Postgres + GROBID) — or your own instances of each
 - A free Gemini API key from https://aistudio.google.com/app/apikey (read "Gemini setup, quotas and privacy" below first)
@@ -53,7 +53,9 @@ python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 
 pip install -r requirements.txt
-# (Linux without a GPU: see the note in requirements.txt about CPU-only torch.)
+# requirements.txt is an exact, tested lock file (see "Dependencies" below). On Linux without a
+# GPU, first run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+# to avoid ~3GB of unused CUDA libraries. On Windows/macOS the default torch is already CPU-only.
 
 cp .env.example .env
 # Edit .env:
@@ -170,6 +172,21 @@ frontend/
 This all runs as a FastAPI background task — the ingest endpoints return
 immediately (202 Accepted) with a `Paper` row in `pending` status, and the
 frontend polls `GET /papers/{id}` to show live progress.
+
+## Dependencies
+
+`backend/requirements.in` lists the direct dependencies with loose bounds; `backend/requirements.txt`
+is the exact lock generated from it, and is what you install. It resolves for Windows, macOS and Linux
+on Python 3.12 and newer, using prebuilt wheels only (no compiler needed). To change or refresh it:
+
+```
+pip install uv
+cd backend
+del requirements.txt          # uv reuses an existing output file's pins, so remove it first
+uv pip compile requirements.in --universal --python-version 3.12 --only-binary :all: -o requirements.txt
+```
+
+then run `pytest` before committing the new lock.
 
 ## Gemini setup, quotas and privacy
 

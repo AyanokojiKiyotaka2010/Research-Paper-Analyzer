@@ -83,7 +83,7 @@ def list_checks(
 ):
     """The personal research ledger: everything you have checked, filterable."""
     if verdict is not None and verdict not in _VERDICTS:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"verdict must be one of {sorted(_VERDICTS)}")
+        raise HTTPException(status_code=422, detail=f"verdict must be one of {sorted(_VERDICTS)}")
 
     query = db.query(NoveltyCheck).filter(NoveltyCheck.owner_id == user.id)
     if since:
